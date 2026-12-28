@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 
 class JiraReadError(RuntimeError):
@@ -264,6 +264,16 @@ class _RejectedAttachmentRedirectError(urllib.error.URLError):
     """A redirect rejected by policy cannot succeed on a retry."""
 
 
+def _attachment_url_without_redirect(url):
+    """Ask Jira to return attachment bytes without redirecting to media storage."""
+    parsed = urlparse(url)
+    query = [(key, value) for key, value in
+             parse_qsl(parsed.query, keep_blank_values=True)
+             if key.lower() != "redirect"]
+    query.append(("redirect", "false"))
+    return parsed._replace(query=urlencode(query)).geturl()
+
+
 class _JiraAttachmentRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Allow Jira/media HTTPS redirects without forwarding credentials cross-host."""
 
@@ -330,7 +340,11 @@ def download_attachment(url, user, token, server=None, max_bytes=1_048_576):
     initial_origin = _JiraAttachmentRedirectHandler._origin(url)
     if initial_origin is None:
         raise ValueError("Attachment URL must be a safe HTTPS URL")
-    allowed_origins = {initial_origin, ("api.media.atlassian.com", 443)}
+    # Keep this request on Jira: redirect=false should return the bytes directly.
+    # Rejecting media-host redirects makes the behavior testable and avoids
+    # requiring sandbox access to Atlassian media storage.
+    allowed_origins = {initial_origin}
+    url = _attachment_url_without_redirect(url)
 
     credentials = base64.b64encode(f"{user}:{token}".encode()).decode()
     req = urllib.request.Request(url, headers={

@@ -208,6 +208,29 @@ class TestDownloadAttachmentValidation:
             download_attachment("https://evil.com/att/1", "u", "t",
                                server="https://jira.example.com")
 
+    def test_download_requests_attachment_without_redirect(self):
+        from jira_utils import download_attachment
+
+        mock_resp = MagicMock()
+        mock_resp.headers = {}
+        mock_resp.read.return_value = b"attachment bytes"
+        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
+        mock_resp.__exit__ = MagicMock(return_value=False)
+
+        with patch("jira_utils._open_attachment_request",
+                   return_value=mock_resp) as open_request:
+            result = download_attachment(
+                "https://jira.example.com/rest/api/3/attachment/content/1"
+                "?download=true&redirect=true&other=ok",
+                "u", "t")
+
+        assert result == b"attachment bytes"
+        req, allowed_origins = open_request.call_args.args
+        assert req.full_url == (
+            "https://jira.example.com/rest/api/3/attachment/content/1"
+            "?download=true&other=ok&redirect=false")
+        assert allowed_origins == {("jira.example.com", 443)}
+
     def test_cross_host_media_redirect_drops_credentials(self):
         from jira_utils import _JiraAttachmentRedirectHandler
         from urllib.request import Request
@@ -248,6 +271,7 @@ class TestDownloadAttachmentValidation:
 
     @pytest.mark.parametrize("target", [
         "http://api.media.atlassian.com/document",
+        "https://api.media.atlassian.com/document",
         "https://evil.example/document",
     ])
     def test_rejects_unapproved_attachment_redirect(self, target):
@@ -255,7 +279,7 @@ class TestDownloadAttachmentValidation:
         from urllib.request import Request
 
         handler = _JiraAttachmentRedirectHandler({
-            ("jira.example.com", 443), ("api.media.atlassian.com", 443),
+            ("jira.example.com", 443),
         })
         request = Request("https://jira.example.com/att/1")
 
