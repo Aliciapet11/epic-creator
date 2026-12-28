@@ -275,7 +275,7 @@ def _attachment_url_without_redirect(url):
 
 
 class _JiraAttachmentRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Allow Jira/media HTTPS redirects without forwarding credentials cross-host."""
+    """Restrict attachment redirects to approved HTTPS origins."""
 
     def __init__(self, allowed_origins):
         super().__init__()
